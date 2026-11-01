@@ -1,28 +1,7 @@
 # Azerbaijan Banking Intelligence
 
-Bank və kredit məlumatlarının təhlili, vizuallaşdırılması və modelləşdirilməsi üçün layihə mühiti.
+Problem. Credit analysts must assess default risk, explain the drivers behind a score, and check applications against regulatory requirements, often across disconnected tools and long legal documents. Black-box models are hard to justify in a regulated bank.
 
-## Mühitin qurulması
+Solution. A regulation-aware credit decision-support prototype: an ML model estimates default risk from applicant data, SHAP explains the drivers, a deterministic rules layer checks illustrative policy and regulatory conditions, and a RAG assistant explains the relevant Azerbaijani regulations with article-level citations. The system supports the analyst; it does not make lending decisions.
 
-Layihənin Python mühiti `.venv` qovluğundadır. Python 3.12 və `pip` tələb olunur.
-
-Windows PowerShell-də:
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-VS Code-da layihə qovluğunu açdıqdan sonra Python interpreter olaraq `.venv\Scripts\python.exe` seçin. Tövsiyə olunan Python, Pylance, Jupyter, Rainbow CSV və Excel Viewer extension-ları `.vscode/extensions.json` faylında göstərilib.
-
-## Əhatə olunan alətlər
-
-- Məlumatların emalı: NumPy, pandas, SciPy, PyArrow və DuckDB
-- Qrafiklər: Matplotlib, Seaborn, Plotly və missingno
-- Statistika və ML: statsmodels, scikit-learn, imbalanced-learn və XGBoost
-- Fayllar və verilənlər bazası: openpyxl, XlsxWriter və SQLAlchemy
-- Notebook-lar: JupyterLab və IPython kernel
-
-Quraşdırılmış paketlərin siyahısını `requirements.txt`-də saxlayın.
+Limitations. The model is trained on public non-Azerbaijani data and is for educational use; thresholds are illustrative; it is not a legal opinion
