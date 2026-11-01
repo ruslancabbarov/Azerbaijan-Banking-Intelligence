@@ -1,0 +1,28 @@
+# Data analysis
+numpy
+pandas
+scipy
+pyarrow
+duckdb
+
+# Visualization and reporting
+matplotlib
+seaborn
+plotly
+missingno
+
+# Statistics and machine learning
+scikit-learn
+statsmodels
+imbalanced-learn
+xgboost
+
+# CSV, Excel, and database support
+openpyxl
+XlsxWriter
+SQLAlchemy
+
+# Notebooks
+jupyterlab
+ipykernel
+
