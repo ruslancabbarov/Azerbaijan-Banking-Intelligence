@@ -202,22 +202,43 @@ SƏNƏD KONTEKSTİ:
 """
 
     try:
-        client, active_model = _get_client()
-        completion = client.chat.completions.create(
-            model=active_model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": question},
-            ],
-            temperature=0.2,
-            max_tokens=1024,
-        )
-        answer_text = completion.choices[0].message.content
+        client, _ = _get_client()
+        # Groq hesabında aktiv olan modelleri avtomatik yoxla
+        preferred = [
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "llama3-70b-8192",
+            "llama3-8b-8192",
+            "mixtral-8x7b-32768",
+            "gemma2-9b-it",
+        ]
+        try:
+            avail = [m.id for m in client.models.list().data if "whisper" not in m.id and "guard" not in m.id]
+            models_to_try = [m for m in preferred if m in avail] + [m for m in avail if m not in preferred]
+        except Exception:
+            models_to_try = preferred
+
+        answer_text = None
+        last_err = None
+        for m in models_to_try[:5]:
+            try:
+                completion = client.chat.completions.create(
+                    model=m,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": question},
+                    ],
+                    temperature=0.2,
+                    max_tokens=1024,
+                )
+                answer_text = completion.choices[0].message.content
+                break
+            except Exception as err:
+                last_err = err
+                continue
+
+        if answer_text is None:
+            raise last_err
     except Exception as e:
         print(f"[RAG Chat Xəta]: {e}", flush=True)
         answer_text = f"API xətası: {str(e)}"
-
-    return {
-        "answer": answer_text,
-        "sources": sorted(list(used_sources)),
-    }
