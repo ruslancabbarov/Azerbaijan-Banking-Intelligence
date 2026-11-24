@@ -22,7 +22,8 @@ sys.path.append(str(ROOT / "src"))
 from assess import assess  # noqa: E402
 from rag_engine import DOCS_DIR, ask_rag, load_all_chunks  # noqa: E402
 
-app = FastAPI(title="Azerbaijan Banking Intelligence (demo)
+app = FastAPI(title="Azerbaijan Banking Intelligence (demo)")
+
 from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(
     CORSMiddleware,
@@ -30,7 +31,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
-)")
+)
 LOGS = ROOT / "logs"
 LOGS.mkdir(exist_ok=True)
 STATIC = HERE / "static"
@@ -174,5 +175,3 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def home():
     idx = STATIC / "index.html"
     return FileResponse(idx) if idx.exists() else {"status": "API işləyir", "docs": "/docs"}
-    from fastapi.middleware.cors import CORSMiddleware
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
