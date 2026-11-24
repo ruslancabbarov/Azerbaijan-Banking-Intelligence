@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Azerbaijan Banking Intelligence — Credit Risk Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sol Menyu (Sidebar) -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">ABI</div>
+        <div>
+          <div class="brand-title">AZ Banking</div>
+          <div class="brand-sub">Risk Intelligence</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button type="button" class="nav-item active" data-tab="assess">
+          <span data-i18n="nav_assess">Kredit Qiymətləndirmə</span>
+        </button>
+
+        <!-- Yalnız Worker (Analyst) üçün görünür -->
+        <button type="button" class="nav-item worker-only" data-tab="data">
+          <span data-i18n="nav_data">Müştəri Bazası (Data)</span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="matrix">
+          <span data-i18n="nav_matrix">Risk Matrisi & Qaydalar</span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="standards">
+          <span data-i18n="nav_standards">Mərkəzi Bank Standartları</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="avatar">R</div>
+          <div class="user-info">
+            <div class="user-greeting" id="userGreeting">Salam, Ruslan!</div>
+            <div class="user-role" id="currentRoleLabel">Risk Analyst</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Əsas Məzmun -->
+    <main class="main-content">
+      <!-- Üst Panel (Topbar) -->
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle" data-i18n="page_title">Kredit Riski Qiymətləndirmə Mühərriki</h1>
+          <p class="subtitle" id="pageSub" data-i18n="page_sub">ML (LightGBM) + SHAP İzahlılıq + Bank Siyasəti Qaydaları</p>
+        </div>
+
+        <div class="topbar-controls">
+          <!-- Rol Keçidi (Worker vs Customer) -->
+          <div class="segmented-control" id="roleSwitch">
+            <button type="button" class="seg-btn active" data-role="worker" data-i18n="role_worker">Worker (Analitik)</button>
+            <button type="button" class="seg-btn" data-role="customer" data-i18n="role_customer">Customer (Müştəri)</button>
+          </div>
+
+          <!-- Dil Keçidi (AZ / EN) -->
+          <div class="segmented-control" id="langSwitch">
+            <button type="button" class="seg-btn active" data-lang="az">AZ</button>
+            <button type="button" class="seg-btn" data-lang="en">EN</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="bureau-pill">Demo: ABŞ (Lending Club) datası ilə təlim olunub, real kredit qərarı deyil. Real şəxsi məlumat daxil etməyin.</div>
+
+      <!-- TAB 1: KREDİT QİYMƏTLƏNDİRMƏ -->
+      <div id="tab-assess" class="tab-panel">
+        <div class="workspace-grid">
+          <!-- Sol Sütun: Müraciət Formu -->
+          <section class="card form-card">
+            <div class="card-header">
+              <h2 id="formHeading" data-i18n="form_title">Müraciət Məlumatları</h2>
+              <div class="sample-bar worker-only">
+                <select id="sampleSelect" class="input-control select-sm">
+                  <option value="">-- Nümunə seçin --</option>
+                </select>
+                <label class="btn-outline btn-sm" for="bureauFile" data-i18n="upload_bureau">Bürö JSON Yüklə</label>
+                <input type="file" id="bureauFile" accept=".json" hidden />
+              </div>
+            </div>
+
+            <div id="bureauStatus" class="bureau-pill worker-only">Bürö məlumatı: Standart / Nümunə</div>
+
+            <div id="customerGuidePill" class="bureau-pill customer-only hidden" data-i18n="cust_guide_pill">
+              Sadəcə aylıq gəlir və ödənişlərinizi yazın, sistem borc yükünüzü özü hesablayacaq.
+            </div>
+
+            <form id="assessForm" class="form-grid">
+              <div class="field">
+                <label>
+                  <span data-i18n="lbl_loan">Kredit məbləği ($)</span>
+                  <span class="tip" data-tip="Götürmək istədiyiniz ümumi kredit məbləği">?</span>
+                </label>
+                <input type="number" step="any" id="loan_amnt" required value="15000" />
+              </div>
+
+              <!-- WORKER SAHƏLƏRİ -->
+              <div class="field worker-only">
+                <label data-i18n="lbl_inc">İllik gəlir ($)</label>
+                <input type="number" step="any" id="annual_inc" value="75000" />
+              </div>
+
+              <div class="field worker-only">
+                <label data-i18n="lbl_dti">Borc yükü / DTI (%)</label>
+                <input type="number" step="any" id="dti" min="0" max="100" value="18.5" />
+              </div>
+
+              <!-- CUSTOMER SAHƏLƏRİ -->
+              <div class="field customer-only hidden">
+                <label>
+                  <span data-i18n="lbl_monthly_inc">Aylıq rəsmi gəlir ($)</span>
+                  <span class="tip" data-tip="Vergilərdən sonra əlinizə çatan aylıq maaş və ya rəsmi gəliriniz">?</span>
+                </label>
+                <input type="number" step="any" id="monthly_inc" value="2500" />
+              </div>
+
+              <div class="field customer-only hidden">
+                <label>
+                  <span data-i18n="lbl_monthly_debt">Aylıq digər kredit ödənişləri ($)</span>
+                  <span class="tip" data-tip="Hazırda digər banklara hər ay ödədiyiniz ümumi məbləğ (yoxdursa 0 yazın)">?</span>
+                </label>
+                <input type="number" step="any" id="monthly_debt" min="0" value="400" />
+              </div>
+
+              <div class="field customer-only hidden">
+                <label>Demo kredit tarixçəsi (simulyasiya)</label>
+                <select id="custProfile"></select>
+              </div>
+
+              <div class="calc-banner customer-only hidden" id="dtiCalcBanner">
+                <div>
+                  <span class="calc-label" data-i18n="calc_dti_lbl">Hesablanan Borc Yükü (DTI):</span>
+                  <strong id="calcDtiVal">16.0%</strong>
+                </div>
+                <div>
+                  <span class="calc-label" data-i18n="calc_inc_lbl">İllik gəlir:</span>
+                  <strong id="calcAnnualVal">$30,000</strong>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>
+                  <span data-i18n="lbl_emp">İş stajı (il, 0-10)</span>
+                  <span class="tip" data-tip="Hazırkı iş yerinizdə və ya sahənizdə neçə ildir çalışırsınız (10 ildən çoxdursa 10 yazın)">?</span>
+                </label>
+                <input type="number" step="1" id="emp_length" min="0" max="10" placeholder="0 - 10" value="5" />
+              </div>
+
+              <div class="field">
+                <label>
+                  <span data-i18n="lbl_home">Mənzil statusu</span>
+                  <span class="tip" data-tip="Yaşadığınız evin statusu: İpoteka, Kirayə və ya Şəxsi mülk">?</span>
+                </label>
+                <select id="home_ownership">
+                  <option value="MORTGAGE">MORTGAGE (İpoteka)</option>
+                  <option value="RENT">RENT (Kirayə)</option>
+                  <option value="OWN">OWN (Şəxsi mülk)</option>
+                  <option value="OTHER">OTHER (Digər)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>
+                  <span data-i18n="lbl_verif">Gəlir təsdiqi</span>
+                  <span class="tip" data-tip="Gəlirinizi rəsmi arayış və ya bank çıxarışı ilə təsdiq edə bilirsinizmi?">?</span>
+                </label>
+                <select id="verification_status">
+                  <option value="Verified">Verified (Rəsmi təsdiqli)</option>
+                  <option value="Source Verified">Source Verified (Mənbə təsdiqli)</option>
+                  <option value="Not Verified">Not Verified (Təsdiqsiz)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>
+                  <span data-i18n="lbl_purpose">Kredit məqsədi</span>
+                  <span class="tip" data-tip="Krediti hansı məqsəd üçün götürürsünüz?">?</span>
+                </label>
+                <select id="purpose">
+                  <option value="debt_consolidation">Borcların birləşdirilməsi (debt_consolidation)</option>
+                  <option value="credit_card">Kredit kartı ödənişi (credit_card)</option>
+                  <option value="home_improvement">Ev təmiri (home_improvement)</option>
+                  <option value="major_purchase">Böyük alış-veriş (major_purchase)</option>
+                  <option value="small_business">Kiçik biznes (small_business)</option>
+                  <option value="car">Avtomobil (car)</option>
+                  <option value="medical">Tibbi xərclər (medical)</option>
+                  <option value="other">Digər (other)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>
+                  <span data-i18n="lbl_earliest">İlk kredit tarixi (YYYY-MM)</span>
+                  <span class="tip" data-tip="Həyatınızda ilk dəfə bank krediti və ya kredit kartı açdığınız təxmini il və ay (məs: 2018-06)">?</span>
+                </label>
+                <input type="text" id="earliest_cr_line" required value="2015-05" placeholder="2015-05" />
+              </div>
+
+              <div class="field worker-only">
+                <label data-i18n="lbl_appdate">Müraciət tarixi (YYYY-MM)</label>
+                <input type="text" id="application_date" value="2026-11" placeholder="2026-11" />
+              </div>
+
+              <div class="field checkbox-field worker-only">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="related_party" />
+                  <span data-i18n="lbl_related">Banka aidiyyəti şəxs (Related Party)</span>
+                </label>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn-primary" id="submitBtn" data-i18n="btn_assess">Qiymətləndir</button>
+              </div>
+            </form>
+
+            <div id="errorBox" class="error-box hidden"></div>
+          </section>
+
+          <!-- Sağ Sütun: Nəticə Ekranı -->
+          <section class="result-column">
+            <div id="emptyState" class="card empty-state">
+              <div class="empty-icon">⚡</div>
+              <h3 data-i18n="empty_title">Qiymətləndirmə gözlənilir</h3>
+              <p id="emptyDesc" data-i18n="empty_desc">Soldakı formadan nümunə müştəri seçin və ya məlumatları daxil edib "Qiymətləndir" düyməsini sıxın.</p>
+            </div>
+
+            <div id="resultContainer" class="hidden">
+              <!-- WORKER GÖRÜNÜŞÜ -->
+              <div id="workerView">
+                <div class="kpi-row">
+                  <div class="card kpi-card">
+                    <span class="kpi-label" data-i18n="kpi_pd">Defolt Ehtimalı (PD)</span>
+                    <div class="kpi-value" id="resPd">--</div>
+                    <span class="kpi-sub" id="resModelZone">Model zonası: --</span>
+                  </div>
+
+                  <div class="card kpi-card">
+                    <span class="kpi-label" data-i18n="kpi_final">Yekun Qərar Zonası</span>
+                    <div class="zone-badge-lg" id="resFinalZone">--</div>
+                    <span class="kpi-sub" id="resReqId">ID: --</span>
+                  </div>
+
+                  <div class="card kpi-card">
+                    <span class="kpi-label" data-i18n="kpi_bureau">Bürö Tamlığı</span>
+                    <div class="kpi-value" id="resBureau">--</div>
+                    <span class="kpi-sub" id="kpi_bureau_sub">Məlumat örtüyü</span>
+                  </div>
+                </div>
+
+                <div class="details-grid">
+                  <div class="card">
+                    <h3 data-i18n="shap_title">SHAP Risk Faktorları</h3>
+                    <div class="shap-group">
+                      <div class="shap-heading up" data-i18n="shap_up">▲ Riski Artıran Faktorlar</div>
+                      <div id="driversUpList" class="driver-list"></div>
+                    </div>
+                    <div class="shap-group">
+                      <div class="shap-heading down" data-i18n="shap_down">▼ Riski Azaldan Faktorlar</div>
+                      <div id="driversDownList" class="driver-list"></div>
+                    </div>
+                  </div>
+
+                  <div class="card">
+                    <h3 data-i18n="rules_title">Qayda Mühərriki & Xəbərdarlıqlar</h3>
+                    <div class="rules-section">
+                      <div class="sub-label" data-i18n="flags_lbl">Aktiv Bayraqlar (Policy Flags)</div>
+                      <div id="flagsList" class="flags-list"></div>
+                    </div>
+                    <div class="rules-section">
+                      <div class="sub-label" data-i18n="warn_lbl">Sistem Xəbərdarlıqları</div>
+                      <ul id="warningsList" class="warnings-list"></ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- CUSTOMER GÖRÜNÜŞÜ (Texniki kodsuz, sadə dil) -->
+              <div id="customerView" class="hidden">
+                <div class="card customer-hero" id="customerHeroCard">
+                  <div class="cust-status-pill" id="custStatusPill">--</div>
+                  <h2 id="custHeadline">--</h2>
+                  <p id="custSummaryText">--</p>
+
+                  <div class="cust-score-box">
+                    <span data-i18n="cust_score_lbl">Kredit Sağlamlıq Göstəricisi:</span>
+                    <strong id="custHealthScore">--</strong>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <h3 data-i18n="cust_why_title">Qərarın Əsas Səbəbləri</h3>
+                  <ul id="custReasonsList" class="cust-reasons"></ul>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 2: MÜŞTƏRİ BAZASI (DATA - Yalnız Worker) -->
+      <div id="tab-data" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Müştəri Portfeli və Audit Tarixçəsi</h2>
+              <p class="subtitle">Sistemdə yoxlanılmış canlı müraciətlər və Lending Club dataset nümunələri</p>
+            </div>
+            <div class="sample-bar">
+              <input type="text" id="dataSearchInput" placeholder="Məqsəd və ya ID üzrə axtar..." class="select-sm" />
+              <button type="button" class="btn-outline" id="refreshDataBtn">Yenilə</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Mənbə</th>
+                  <th>Kredit ($)</th>
+                  <th>İllik Gəlir ($)</th>
+                  <th>DTI (%)</th>
+                  <th>Məqsəd</th>
+                  <th>PD</th>
+                  <th>Zona</th>
+                  <th>Əməliyyat</th>
+                </tr>
+              </thead>
+              <tbody id="customersTableBody">
+                <tr><td colspan="9">Yüklənir...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: RİSK MATRİSİ & QAYDALAR -->
+      <div id="tab-matrix" class="tab-panel hidden">
+        <div class="standards-grid">
+          <div class="card">
+            <h2>PD Kalibrasiya və Qərar Matrisi</h2>
+            <p class="subtitle" style="margin-bottom:16px;">LightGBM modelinin defolt ehtimalına əsasən ilkin zonalaşdırma</p>
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th>PD (kalibrə)</th>
+                  <th>Model zonası</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>< 10%</td><td class="m-low">Approve (tövsiyə)</td></tr>
+                <tr><td>10% – 20%</td><td class="m-med">Review (əl ilə baxış)</td></tr>
+                <tr><td>≥ 20%</td><td class="m-high">Decline (tövsiyə, qərarı analitik verir)</td></tr>
+              </tbody>
+            </table>
+            <p class="std-text" style="margin-top:12px;">Hədlər illustrativdir. Qayda bayraqları (REVIEW) zonanı yalnız yuxarı qaldıra bilər.</p>
+          </div>
+
+          <!-- Bank Siyasəti Qaydaları (Rola görə fərqli izah!) -->
+          <div class="card">
+            <h2 id="rulesCardTitle">Bankın Kredit Siyasəti Qaydaları</h2>
+            <p class="subtitle" style="margin-bottom:16px;" id="rulesCardSub">ML modelindən əlavə tətbiq olunan məcburi tələblər</p>
+            <div id="policyRulesContainer" class="rules-cards-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: MƏRKƏZİ BANK STANDARTLARI -->
+      <div id="tab-standards" class="tab-panel hidden">
+        <div class="standards-grid">
+          <div class="card">
+            <h3>1. Borc Yükü Əmsalı (BYƏ / DTI Limiti)</h3>
+            <p class="std-text">Azərbaycan Respublikası Mərkəzi Bankının (ARMB) "Məsuliyyətli Kreditləşmə" qaydalarına əsasən, borcalanın bütün banklar üzrə aylıq kredit ödənişlərinin cəmi onun rəsmi aylıq gəlirinin <strong>45%-dən (bəzi hallarda 50%-dən)</strong> çox olmamalıdır. Bu hədd keçildikdə kredit riski yüksək hesab olunur.</p>
+          </div>
+
+          <div class="card">
+            <h3>2. Aktivlərin Təsnifləşdirilməsi və Ehtiyatlar</h3>
+            <p class="std-text">ARMB-nin aktivlərin təsnifləşdirilməsi qaydalarına görə kreditlər gecikmə müddətinə və maliyyə vəziyyətinə görə 4 kateqoriyaya bölünür: <strong>Standart (1–2% ehtiyat)</strong>, <strong>Nəzarət altında (10%)</strong>, <strong>Qeyri-standart (30–60%)</strong> və <strong>Ümidsiz aktivlər (100% ehtiyat)</strong>.</p>
+          </div>
+
+          <div class="card">
+            <h3>3. Aidiyyəti Şəxslərlə Əməliyyatlar</h3>
+            <p class="std-text">"Banklar haqqında" Qanunun 40-cı maddəsinə və ARMB normativlərinə uyğun olaraq, bankın rəhbər işçiləri, səhmdarları və onların yaxın qohumları (Related Parties) ilə kredit əməliyyatları avtomatik təsdiqlənə bilməz — mütləq <strong>Müşahidə Şurası və ya Kredit Komitəsinin</strong> qərarı tələb olunur.</p>
+          </div>
+
+          <div class="card">
+            <h3>4. Gəlirlərin Rəsmi Təsdiqi və Kredit Bürosunun Rolu</h3>
+            <p class="std-text">Kredit qərarı verilərkən Azərbaycan Kredit Bürosu (AKB) hesabatları və elektron hökumət (ASAN Finans / e-Gov) üzərindən rəsmi gəlir məlumatları yoxlanılır. Rəsmi təsdiqi olmayan gəlirlər üzrə kredit limitləri məhdudlaşdırılır.</p>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Sabit Chatbot Düyməsi -->
+  <button class="chatbot-fab" id="chatbotToggle" title="AI Risk Köməkçisi">
+    <span>💬</span>
+  </button>
+
+  <div class="chatbot-drawer hidden" id="chatbotDrawer">
+    <div class="chat-header">
+      <div>
+        <strong>ABI Risk Assistant (RAG)</strong>
+        <div class="chat-sub" id="ragSourcesCount">Sənədlər yüklənir...</div>
+        <div class="chat-sub" id="chatCustomerBadge" style="color:#10b981; font-weight:500;"></div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="ragPdfInput" class="btn-outline" style="padding:4px 8px; font-size:11px;" title="PDF, JSON və ya sənəd yüklə">+ Fayl</label>
+        <input type="file" id="ragPdfInput" accept=".pdf,.json,.txt,.md,.yaml,.yml" hidden />
+        <button id="chatClose" class="chat-close">✕</button>
+      </div>
+    </div>
+
+    <div class="chat-body" id="chatBody">
+      <div class="chat-msg bot">
+        Salam! Yüklənmiş bank sənədləri, <strong>bank_policy.yaml</strong> və Mərkəzi Bank standartları əsasında suallarınızı cavablandıra bilərəm. Sənədlərdə olmayan məlumatlara isə <em>"Bilmirəm"</em> cavabı verirəm.
+      </div>
+    </div>
+
+    <form id="chatForm" class="chat-input-bar">
+      <input type="text" id="chatInput" placeholder="Məs: Bu müştəriyə niyə imtina gəldi?" autocomplete="off" required />
+      <button type="submit" class="btn-primary" style="width:auto; padding:8px 14px;">➤</button>
+    </form>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

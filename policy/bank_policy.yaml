@@ -1,0 +1,46 @@
+
+policy_version: demo_policy_v1
+disclaimer: "Illustrative demo policy. Not an official Central Bank requirement or any bank's actual rule."
+rules:
+  - id: R-INC-01
+    name: Gəlir təsdiqlənməyib
+    when: {all: [{field: verification_status, op: eq, value: "Not Verified"}]}
+    action: INFO
+    reason: "Təminatsız kreditdə gəlir sənədi tələb olunur"
+    source: {grade: A, ref: "Kreditlərin verilməsi Qaydaları (2008), bənd 4.1.7-4.1.8", note: "mətnin hazırkı statusu yoxlanmalıdır"}
+    illustrative: false
+  - id: R-REL-01
+    name: Banka aidiyyəti olan şəxs
+    when: {all: [{field: related_party, op: eq, value: true}]}
+    action: REVIEW
+    reason: "Aidiyyəti olan şəxslərə kredit yalnız təminatlı verilməlidir və xüsusi baxış tələb edir"
+    source: {grade: A, ref: "Kreditlərin verilməsi Qaydaları (2008), bənd 4.1.10", note: "mətnin hazırkı statusu yoxlanmalıdır"}
+    illustrative: false
+  - id: R-DEL-01
+    name: Digər hesablarda cari gecikmə
+    when: {any: [{field: acc_now_delinq, op: gt, value: 0}, {field: num_tl_30dpd, op: gt, value: 0}]}
+    action: REVIEW
+    reason: "Borcalanın başqa hesabında hazırda gecikmə var, fərdi baxış lazımdır"
+    source: {grade: E, ref: "Bənd 4.1.15-dən ilhamlanıb (30 gündən çox gecikmə), birbaşa tətbiq deyil"}
+    illustrative: true
+  - id: R-MISS-01
+    name: Mühüm məlumat çatışmır
+    when: {any: [{field: annual_inc, op: is_null}, {field: loan_amnt, op: is_null}, {field: dti, op: is_null}, {field: verification_status, op: is_null}]}
+    action: REVIEW
+    reason: "Borcalanın maliyyə məlumatı tam deyil"
+    source: {grade: A, ref: "Kreditlərin verilməsi Qaydaları (2008), bənd 4.1.8", note: "mətnin hazırkı statusu yoxlanmalıdır"}
+    illustrative: false
+  - id: R-DTI-01
+    name: Yüksək borc yükü
+    when: {all: [{field: dti, op: ge, value: 35}]}
+    action: REVIEW
+    reason: "DTI illustrativ həddi aşır"
+    source: {grade: E, ref: "Öz fərziyyəm, illustrativ hədd"}
+    illustrative: true
+  - id: R-LTI-01
+    name: Kredit gəlirə nisbətən böyükdür
+    when: {all: [{field: loan_to_income, op: gt, value: 0.35}]}
+    action: REVIEW
+    reason: "Kredit məbləğinin illik gəlirə nisbəti illustrativ həddi aşır"
+    source: {grade: E, ref: "Öz fərziyyəm, illustrativ hədd"}
+    illustrative: true
