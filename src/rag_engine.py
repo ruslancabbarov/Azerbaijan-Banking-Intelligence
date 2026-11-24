@@ -1,3 +1,4 @@
+"""src/rag_engine.py: PDF, YAML, JSON və Markdown bazası üzərində Groq əsaslı RAG mühərriki."""
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = ROOT / ".env"
 
+# .env faylında BOM varsa təmizlə (Windows Notepad problemi)
 if ENV_PATH.exists():
     _raw_env = ENV_PATH.read_text(encoding="utf-8-sig")
     ENV_PATH.write_text(_raw_env, encoding="utf-8")
@@ -27,6 +29,10 @@ SCAN_DIRS = [
     DOCS_DIR,
 ]
 
+# Groq modelləri tez-tez dəyişir. llama-3.3-70b-versatile 16.08.2026-da bağlanıb.
+# Əsas model GROQ_MODEL mühit dəyişənindən götürülür, yoxdursa bu siyahı işlədilir.
+DEFAULT_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
 _CLIENT: Optional[OpenAI] = None
 _CHUNKS: List[Dict[str, str]] = []
 _VECTORIZER: Optional[TfidfVectorizer] = None
@@ -36,21 +42,16 @@ _SOURCES: List[str] = []
 
 def _get_client() -> Tuple[OpenAI, str]:
     global _CLIENT
-    if ENV_PATH.exists():
-        raw = ENV_PATH.read_text(encoding="utf-8-sig")
-        ENV_PATH.write_text(raw, encoding="utf-8")
     load_dotenv(dotenv_path=ENV_PATH, override=True)
 
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    if groq_key:
-        if _CLIENT is None:
-            _CLIENT = OpenAI(
-                base_url="https://api.groq.com/openai/v1",
-                api_key=groq_key,
-            )
-        return _CLIENT, "llama-3.3-70b-versatile"
-
-    raise RuntimeError("GROQ_API_KEY tapılmadı! .env və ya Render Environment Variables bölməsini yoxla.")
+    if not groq_key:
+        raise RuntimeError(
+            "GROQ_API_KEY tapılmadı! .env və ya Render Environment Variables bölməsini yoxla."
+        )
+    if _CLIENT is None:
+        _CLIENT = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=groq_key)
+    return _CLIENT, DEFAULT_MODELS[0]
 
 
 def _read_file(filepath: Path, max_pages: int = 120) -> str:
@@ -78,7 +79,7 @@ def _chunk_text(text: str, chunk_size: int = 1600, overlap: int = 250) -> List[s
     chunks = []
     start = 0
     while start < len(text):
-        part = text[start : start + chunk_size].strip()
+        part = text[start: start + chunk_size].strip()
         if len(part) > 60:
             chunks.append(part)
         start += chunk_size - overlap
@@ -92,7 +93,7 @@ def load_all_chunks(force_rebuild: bool = False) -> Tuple[List[Dict[str, str]], 
         return _CHUNKS, _SOURCES
 
     print("[RAG] Sənədlər oxunur və vektor indeksi qurulur...", flush=True)
-    chunks = []
+    chunks: List[Dict[str, str]] = []
     sources_set = set()
 
     for folder in SCAN_DIRS:
@@ -114,7 +115,7 @@ def load_all_chunks(force_rebuild: bool = False) -> Tuple[List[Dict[str, str]], 
                 })
 
     _CHUNKS = chunks
-    _SOURCES = sorted(list(sources_set))
+    _SOURCES = sorted(sources_set)
 
     if _CHUNKS:
         texts = [c["text"] for c in _CHUNKS]
@@ -139,6 +140,12 @@ def _retrieve(query: str, top_k: int = 6) -> List[Dict[str, Any]]:
     ]
 
 
+def _models_to_try() -> List[str]:
+    env_model = os.getenv("GROQ_MODEL", "").strip()
+    candidates = ([env_model] if env_model else []) + DEFAULT_MODELS
+    return list(dict.fromkeys(candidates))
+
+
 def ask_rag(
     question: str,
     role: str = "worker",
@@ -148,10 +155,11 @@ def ask_rag(
     retrieved = _retrieve(question, top_k=6)
 
     context_blocks = []
-    used_sources = set()
+    used_sources: List[str] = []
     for r in retrieved:
         context_blocks.append(f"[{r['category']} | Mənbə: {r['source']}]\n{r['text']}")
-        used_sources.add(r["source"])
+        if r["source"] not in used_sources:
+            used_sources.append(r["source"])
 
     context_str = (
         "\n\n---\n\n".join(context_blocks)
@@ -176,7 +184,8 @@ def ask_rag(
         role_instruction = (
             "Sən bankın Müştəri Xidmətləri AI assistentisən (Customer View). "
             "Müştəriyə nəzakətli, aydın və sadə dildə cavab ver. "
-            "Gizli model əmsallarını və daxili PD faizini müştəriyə açıqlama; yalnız ümumi səbəbləri və bank şərtlərini izah et."
+            "Gizli model əmsallarını və daxili PD faizini müştəriyə açıqlama; "
+            "yalnız ümumi səbəbləri və bank şərtlərini izah et."
         )
 
     fallback_msg = (
@@ -201,26 +210,11 @@ SƏNƏD KONTEKSTİ:
 {context_str}
 """
 
+    answer_text: Optional[str] = None
     try:
         client, _ = _get_client()
-        # Groq hesabında aktiv olan modelleri avtomatik yoxla
-        preferred = [
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-            "llama3-70b-8192",
-            "llama3-8b-8192",
-            "mixtral-8x7b-32768",
-            "gemma2-9b-it",
-        ]
-        try:
-            avail = [m.id for m in client.models.list().data if "whisper" not in m.id and "guard" not in m.id]
-            models_to_try = [m for m in preferred if m in avail] + [m for m in avail if m not in preferred]
-        except Exception:
-            models_to_try = preferred
-
-        answer_text = None
-        last_err = None
-        for m in models_to_try[:5]:
+        last_err: Optional[Exception] = None
+        for m in _models_to_try():
             try:
                 completion = client.chat.completions.create(
                     model=m,
@@ -229,16 +223,26 @@ SƏNƏD KONTEKSTİ:
                         {"role": "user", "content": question},
                     ],
                     temperature=0.2,
-                    max_tokens=1024,
+                    max_tokens=2048,  # gpt-oss düşüncə tokenləri də bu limitdən çıxır
                 )
-                answer_text = completion.choices[0].message.content
-                break
+                answer_text = (completion.choices[0].message.content or "").strip()
+                if answer_text:
+                    break
             except Exception as err:
+                print(f"[RAG Chat] Model {m} xəta verdi: {err}", flush=True)
                 last_err = err
                 continue
 
-        if answer_text is None:
-            raise last_err
+        if not answer_text:
+            raise last_err or RuntimeError("Model boş cavab qaytardı.")
     except Exception as e:
         print(f"[RAG Chat Xəta]: {e}", flush=True)
-        answer_text = f"API xətası: {str(e)}"
+        return {"answer": f"API xətası: {e}", "sources": [], "grounded": False}
+
+    low = answer_text.lower()
+    refused = "bilmirəm" in low or "don't know" in low
+    return {
+        "answer": answer_text,
+        "sources": [] if (refused or not retrieved) else used_sources,
+        "grounded": bool(retrieved) and not refused,
+    }
