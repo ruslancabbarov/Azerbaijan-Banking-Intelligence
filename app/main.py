@@ -174,3 +174,5 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def home():
     idx = STATIC / "index.html"
     return FileResponse(idx) if idx.exists() else {"status": "API işləyir", "docs": "/docs"}
+    from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
