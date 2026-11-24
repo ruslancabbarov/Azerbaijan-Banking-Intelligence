@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import os
@@ -7,10 +8,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import Column, DateTime, Integer, String, create_engine
+from sqlalchemy import Column, DateTime, Integer, String, Text, create_engine, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./abi_users.db").strip()
@@ -35,12 +36,23 @@ class User(Base):
     full_name = Column(String(120), nullable=False)
     email = Column(String(160), unique=True, index=True, nullable=False)
     password_hash = Column(String(256), nullable=False)
-    role = Column(String(20), default="customer", nullable=False)  # customer | worker
-    avatar_url = Column(String(500), nullable=True)
+    role = Column(String(20), default="customer", nullable=False)
+    avatar_url = Column(Text, nullable=True)
+    department = Column(String(120), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 Base.metadata.create_all(bind=engine)
+
+with engine.begin() as conn:
+    if not DATABASE_URL.startswith("sqlite"):
+        conn.execute(text("ALTER TABLE users ALTER COLUMN avatar_url TYPE TEXT;"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(120);"))
+    else:
+        try:
+            conn.execute(text("ALTER TABLE users ADD COLUMN department VARCHAR(120);"))
+        except Exception:
+            pass
 
 
 def get_db():
@@ -77,7 +89,18 @@ def create_token(user: User) -> str:
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-# Brute-force qoruması: 5 səhv cəhddən sonra 60 saniyə blok
+def serialize_user(user: User) -> dict:
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+        "avatar_url": user.avatar_url,
+        "department": user.department or "",
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+    }
+
+
 _FAILED_ATTEMPTS: Dict[str, list] = {}
 
 
@@ -92,6 +115,13 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=100)
+    department: Optional[str] = Field(default="", max_length=120)
+    current_password: Optional[str] = None
+    new_password: Optional[str] = Field(default=None, min_length=8)
 
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -144,11 +174,7 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
-    token = create_token(user)
-    return {
-        "token": token,
-        "user": {"id": user.id, "full_name": user.full_name, "email": user.email, "role": user.role},
-    }
+    return {"token": create_token(user), "user": serialize_user(user)}
 
 
 @router.post("/login")
@@ -166,19 +192,49 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="E-poçt və ya parol səhvdir.")
 
     _FAILED_ATTEMPTS.pop(email, None)
-    token = create_token(user)
-    return {
-        "token": token,
-        "user": {"id": user.id, "full_name": user.full_name, "email": user.email, "role": user.role},
-    }
+    return {"token": create_token(user), "user": serialize_user(user)}
 
 
 @router.get("/me")
 def get_me(user: User = Depends(current_user)):
-    return {
-        "id": user.id,
-        "full_name": user.full_name,
-        "email": user.email,
-        "role": user.role,
-        "avatar_url": user.avatar_url,
-    }
+    return serialize_user(user)
+
+
+@router.put("/profile")
+def update_profile(
+    req: ProfileUpdateRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    user.full_name = req.full_name.strip()
+    user.department = (req.department or "").strip()
+
+    if req.new_password:
+        if not req.current_password or not verify_password(req.current_password, user.password_hash):
+            raise HTTPException(status_code=400, detail="Cari parol yanlışdır.")
+        user.password_hash = hash_password(req.new_password)
+
+    db.commit()
+    db.refresh(user)
+    return {"token": create_token(user), "user": serialize_user(user)}
+
+
+@router.post("/avatar")
+async def upload_avatar(
+    file: UploadFile = File(...),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    allowed = {"image/jpeg", "image/png", "image/webp"}
+    if file.content_type not in allowed:
+        raise HTTPException(status_code=400, detail="Yalnız JPG, PNG və ya WEBP şəkil yükləyə bilərsiniz.")
+
+    raw = await file.read()
+    if len(raw) > 800_000:
+        raise HTTPException(status_code=413, detail="Şəkil ölçüsü maksimum 800 KB olmalıdır.")
+
+    b64 = base64.b64encode(raw).decode("ascii")
+    user.avatar_url = f"data:{file.content_type};base64,{b64}"
+    db.commit()
+    db.refresh(user)
+    return {"user": serialize_user(user)}

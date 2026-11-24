@@ -53,8 +53,8 @@
         <div class="user-card">
           <div class="avatar">R</div>
           <div class="user-info">
-            <div class="user-greeting" id="userGreeting">Salam, Ruslan!</div>
-            <div class="user-role" id="currentRoleLabel">Risk Analyst</div>
+            <div class="user-greeting" id="userGreeting">Salam!</div>
+            <div class="user-role" id="currentRoleLabel">İstifadəçi</div>
           </div>
         </div>
       </div>
@@ -446,6 +446,12 @@
     </form>
   </div>
 
-  <script src="app.js"></script>
+  <script>
+    (function() {
+      const prefix = location.hostname.includes("onrender.com") ? "/static/" : "";
+      document.write('<script src="' + prefix + 'auth.js?v=3"><\/script>');
+      document.write('<script src="' + prefix + 'app.js?v=3"><\/script>');
+    })();
+  </script>
 </body>
 </html>

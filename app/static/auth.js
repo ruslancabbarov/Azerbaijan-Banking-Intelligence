@@ -1,6 +1,19 @@
 (function () {
   const TOKEN_KEY = "abi_jwt_token";
   const USER_KEY = "abi_user_data";
+  const API_BASE = (
+    window.API_BASE ||
+    (location.hostname.includes("vercel.app")
+      ? "https://azerbaijan-banking-intelligence.onrender.com"
+      : "")
+  ).replace(/\/$/, "");
+
+  function resolveApiUrl(url) {
+    if (typeof url === "string" && url.startsWith("/api/")) {
+      return API_BASE + url;
+    }
+    return url;
+  }
 
   function getToken() {
     return localStorage.getItem(TOKEN_KEY);
@@ -28,14 +41,15 @@
   const origFetch = window.fetch;
   window.fetch = function (url, options = {}) {
     const token = getToken();
-    const isApi = typeof url === "string" && (url.startsWith("/api/") || url.includes("/api/"));
+    const fullUrl = resolveApiUrl(url);
+    const isApi = typeof fullUrl === "string" && fullUrl.includes("/api/");
     if (isApi && token) {
       options.headers = Object.assign({}, options.headers || {}, {
         Authorization: `Bearer ${token}`,
       });
     }
-    return origFetch.call(this, url, options).then((res) => {
-      if (res.status === 401 && !String(url).includes("/api/auth/")) {
+    return origFetch.call(this, fullUrl, options).then((res) => {
+      if (res.status === 401 && !String(fullUrl).includes("/api/auth/")) {
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(USER_KEY);
         renderAuthModal();
@@ -54,36 +68,70 @@
 
   function applyUserUI(user) {
     if (!user) return;
-    document.querySelectorAll("[data-role-btn], .role-switch, #roleWorkerBtn, #roleCustomerBtn").forEach((el) => {
-      el.style.display = "none";
-    });
-    if (typeof window.setRole === "function") {
-      window.setRole(user.role);
+
+    const roleSwitch = document.getElementById("roleSwitch");
+    if (roleSwitch) roleSwitch.style.display = "none";
+
+    const targetBtn = document.querySelector(`#roleSwitch .seg-btn[data-role="${user.role}"]`);
+    if (targetBtn) targetBtn.click();
+    if (typeof window.setRole === "function") window.setRole(user.role);
+
+    const greetingEl = document.getElementById("userGreeting");
+    const roleLabelEl = document.getElementById("currentRoleLabel");
+    const sidebarAvatar = document.querySelector(".sidebar-footer .avatar");
+    const userCard = document.querySelector(".sidebar-footer .user-card");
+
+    if (greetingEl) greetingEl.textContent = `Salam, ${user.full_name}!`;
+    if (roleLabelEl) {
+      roleLabelEl.textContent =
+        user.department || (user.role === "worker" ? "Risk Analyst (Worker)" : "Müştəri (Customer)");
+    }
+    if (sidebarAvatar) {
+      if (user.avatar_url) {
+        sidebarAvatar.innerHTML = `<img src="${user.avatar_url}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" />`;
+        sidebarAvatar.style.padding = "0";
+      } else {
+        sidebarAvatar.textContent = (user.full_name || "U").charAt(0).toUpperCase();
+      }
+    }
+    if (userCard) {
+      userCard.style.cursor = "pointer";
+      userCard.title = "Profili redaktə et";
+      userCard.onclick = () => openProfileModal(getUser());
     }
 
-    const existing = document.getElementById("abiUserHeader");
-    if (existing) existing.remove();
+    const topControls = document.querySelector(".topbar-controls");
+    const oldBar = document.getElementById("abiUserHeader");
+    if (oldBar) oldBar.remove();
 
     const bar = document.createElement("div");
     bar.id = "abiUserHeader";
     bar.style.cssText =
-      "position:fixed;top:14px;right:18px;z-index:999;display:flex;align-items:center;gap:10px;background:#0b241c;border:1px solid #164e3b;padding:6px 12px;border-radius:999px;color:#ecfdf5;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,0.35);";
+      "display:flex;align-items:center;gap:8px;background:#0b241c;border:1px solid #164e3b;padding:5px 10px;border-radius:999px;color:#ecfdf5;font-size:12px;";
 
     bar.innerHTML = `
-      <div id="abiOpenProfile" title="Profili aç" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-        ${avatarMarkup(user, 28)}
-        <span>Salam, <b>${user.full_name}</b> <span style="color:#6ee7b7;font-size:11px;">(${user.role === "worker" ? "Analitik" : "Müştəri"})</span></span>
+      <div id="abiOpenProfile" style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+        ${avatarMarkup(user, 24)}
+        <span><b>${user.full_name}</b></span>
       </div>
-      <button id="abiProfileBtn" style="background:#064e3b;color:#a7f3d0;border:1px solid #10b98144;border-radius:999px;padding:4px 10px;cursor:pointer;font-size:12px;">Profil</button>
-      <button onclick="abiLogout()" style="background:#7f1d1d;color:#fecaca;border:none;border-radius:999px;padding:4px 10px;cursor:pointer;font-size:12px;">Çıxış</button>
+      <button type="button" id="abiProfileBtn" style="background:#064e3b;color:#a7f3d0;border:1px solid #10b98144;border-radius:999px;padding:3px 9px;cursor:pointer;font-size:11px;">Profil</button>
+      <button type="button" onclick="abiLogout()" style="background:#7f1d1d;color:#fecaca;border:none;border-radius:999px;padding:3px 9px;cursor:pointer;font-size:11px;">Çıxış</button>
     `;
-    document.body.appendChild(bar);
+
+    if (topControls) {
+      topControls.prepend(bar);
+    } else {
+      bar.style.position = "fixed";
+      bar.style.top = "14px";
+      bar.style.right = "18px";
+      bar.style.zIndex = "999";
+      document.body.appendChild(bar);
+    }
 
     document.getElementById("abiOpenProfile").onclick = () => openProfileModal(getUser());
     document.getElementById("abiProfileBtn").onclick = () => openProfileModal(getUser());
   }
 
-  // Şəkli brauzerdə 256x256 JPEG formatına sıxışdır
   function compressImage(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -129,7 +177,7 @@
 
     modal.innerHTML = `
       <div style="width:100%;max-width:440px;background:#081c15;border:1px solid #14532d;border-radius:16px;padding:24px;color:#ecfdf5;box-shadow:0 20px 50px rgba(0,0,0,0.65);position:relative;">
-        <button id="closeProfileBtn" style="position:absolute;top:16px;right:16px;background:transparent;border:none;color:#94a3b8;font-size:20px;cursor:pointer;">×</button>
+        <button type="button" id="closeProfileBtn" style="position:absolute;top:16px;right:16px;background:transparent;border:none;color:#94a3b8;font-size:20px;cursor:pointer;">×</button>
         <h3 style="margin:0 0 16px;color:#34d399;font-size:18px;">İstifadəçi Profili</h3>
 
         <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px;padding:12px;background:#04120d;border:1px solid #1e3a2f;border-radius:12px;">
@@ -254,8 +302,8 @@
         <p style="margin:0 0 18px;font-size:13px;color:#94a3b8;">Davam etmək üçün daxil olun və ya hesab yaradın</p>
 
         <div style="display:flex;gap:8px;margin-bottom:16px;">
-          <button id="tabLogin" style="flex:1;padding:8px;border-radius:8px;border:none;background:#10b981;color:#04150f;font-weight:600;cursor:pointer;">Giriş</button>
-          <button id="tabRegister" style="flex:1;padding:8px;border-radius:8px;border:1px solid #1e3a2f;background:transparent;color:#94a3b8;font-weight:600;cursor:pointer;">Qeydiyyat</button>
+          <button type="button" id="tabLogin" style="flex:1;padding:8px;border-radius:8px;border:none;background:#10b981;color:#04150f;font-weight:600;cursor:pointer;">Giriş</button>
+          <button type="button" id="tabRegister" style="flex:1;padding:8px;border-radius:8px;border:1px solid #1e3a2f;background:transparent;color:#94a3b8;font-weight:600;cursor:pointer;">Qeydiyyat</button>
         </div>
 
         <div id="authError" style="display:none;background:#450a0a;border:1px solid #991b1b;color:#fecaca;padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:12px;"></div>
@@ -320,7 +368,7 @@
       errBox.style.display = "none";
       submitBtn.disabled = true;
 
-      const endpoint = isRegister ? "/api/auth/register" : "/api/auth/login";
+      const endpoint = resolveApiUrl(isRegister ? "/api/auth/register" : "/api/auth/login");
       const payload = isRegister
         ? {
             full_name: document.getElementById("authName").value,
@@ -356,14 +404,13 @@
     };
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
+  async function initAuth() {
     const token = getToken();
     const user = getUser();
     if (!token || !user) {
       renderAuthModal();
     } else {
       applyUserUI(user);
-      // Backend-dən ən son profil və avatar məlumatını sinxronlaşdır
       try {
         const res = await window.fetch("/api/auth/me");
         if (res.ok) {
@@ -373,5 +420,11 @@
         }
       } catch {}
     }
-  });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initAuth);
+  } else {
+    initAuth();
+  }
 })();

@@ -11,3 +11,8 @@ scikit-learn
 lightgbm
 shap
 pyyaml
+
+sqlalchemy
+psycopg[binary]
+pyjwt
+email-validator

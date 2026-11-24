@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -17,14 +18,17 @@ load_dotenv()
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.append(str(ROOT / "src"))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from assess import assess  # noqa: E402
+from auth import current_user, require_worker, router as auth_router  # noqa: E402
 from rag_engine import DOCS_DIR, ask_rag, load_all_chunks  # noqa: E402
 
 app = FastAPI(title="Azerbaijan Banking Intelligence (demo)")
 
-from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -32,6 +36,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(auth_router)
+
 LOGS = ROOT / "logs"
 LOGS.mkdir(exist_ok=True)
 STATIC = HERE / "static"
@@ -76,12 +83,12 @@ def health():
 
 
 @app.get("/api/samples")
-def samples():
+def samples(user=Depends(current_user)):
     return SAMPLES
 
 
 @app.post("/api/assess")
-def api_assess(req: AssessRequest):
+def api_assess(req: AssessRequest, user=Depends(current_user)):
     raw = {**req.bureau, **req.applicant.model_dump()}
     try:
         result = assess(raw)
@@ -91,6 +98,8 @@ def api_assess(req: AssessRequest):
     result["request_id"] = rid
     entry = {
         "request_id": rid,
+        "user_id": user.id,
+        "user_email": user.email,
         "time": dt.datetime.now(dt.timezone.utc).isoformat(),
         "input": raw,
         "output": result,
@@ -104,7 +113,7 @@ _CUSTOMERS = None
 
 
 @app.get("/api/customers")
-def customers():
+def customers(user=Depends(require_worker)):
     """Müştəri bazası: yalnız samples.json (audit logları açılmır)."""
     global _CUSTOMERS
     if _CUSTOMERS is None:
@@ -139,7 +148,7 @@ def customers():
 
 
 @app.get("/api/rag/sources")
-def rag_sources():
+def rag_sources(user=Depends(current_user)):
     return {"sources": load_all_chunks()[1]}
 
 
@@ -159,10 +168,10 @@ async def rag_upload(file: UploadFile = File(...), x_admin_token: str = Header(d
 
 
 @app.post("/api/chat")
-def api_chat(req: ChatRequest):
+def api_chat(req: ChatRequest, user=Depends(current_user)):
     return ask_rag(
         req.question,
-        role=req.role,
+        role=user.role,
         lang=req.lang,
         customer_context=req.customer_context,
     )
